@@ -171,6 +171,14 @@ Server contents (contractor's, never touch): `antifouling-quiz.html` (former qui
    Hanne S. (4 stars) left out: only Google's Russian translation was in the screenshot; add when the original German text is available.
    Phones (≤820 px): no drifting band; one swipeable row (scroll-snap, next card peeks in, position dots, tap a card for the full text),
    compact cards with the name at the bottom. Switches automatically when the window crosses that width.
+2h. **Leads to Google Sheet + email (30 Nov, owner's request):** the contact form no longer posts to the contractor's `/api/leads`.
+   New `CONFIG.sheetEndpoint` = Google Apps Script web app in the owner's Google account, project "BoatLab — заявки с сайта",
+   bound to the Google Sheet "BoatLab — заявки с сайта" (sheet "Заявки"); deployed as web app (execute as me, access: anyone). Each request = one row
+   + an email to info@boatlabservice.nl (reply-to = customer). Photos are resized in the browser (max 1600 px JPEG), saved in the Drive folder
+   "BoatLab — фото заявок", linked in the row and attached to the email. Script source: `tools/apps-script-leads.gs` (after editing it, use
+   Deploy → Manage deployments → edit → New version so the /exec URL stays the same). Tested 30 Nov (one TEST row, can be deleted).
+   Privacy policy (EN/NL/DE) updated: website form -> Google Sheet + email + Drive; campaign pages still use the request system.
+   **Open:** upload the 40 changed files (all *.html + assets/site.js) via WinSCP, then send one test request through the live form.
 3. Contractor should change the FTP password (it was pasted into a chat on 8 Nov).
 4. Google Search Console: verification file `google616d1ee719025615.html` uploaded to the web root on 8 Nov (**never delete it**);
    **done 8 Nov:** owner verified (URL-prefix property `https://boatlabservice.nl/`), submitted `sitemap.xml` (one sitemap covers all 33 pages),
