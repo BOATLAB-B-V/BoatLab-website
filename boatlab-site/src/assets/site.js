@@ -3,7 +3,10 @@ const CONFIG = {
   email: "info@boatlabservice.nl",
   // Paste a Formspree form URL (https://formspree.io/f/xxxx) to receive bookings by email.
   formEndpoint: "",
-  // Lead program on boatlabservice.nl (same as the quiz pages: database, Google Sheet, Telegram). Used when formEndpoint is empty.
+  // Google Apps Script web app (owner's Google account): each request becomes a row in the Google Sheet "BoatLab — заявки с сайта"
+  // and an email to info@boatlabservice.nl; photos go to the Drive folder "BoatLab — фото заявок". Used first when set.
+  sheetEndpoint: "https://script.google.com/macros/s/AKfycbzTKWAhcryjjS-8tybzzt8TaJuqwYMthEURmPbi5qiDL_ymfDRZpGMk5-WJ-1AwV-mXWA/exec",
+  // Lead program on boatlabservice.nl (same as the quiz pages: database, Google Sheet, Telegram). Used when sheetEndpoint and formEndpoint are empty.
   leadsApi: "/api/leads",
   whatsapp: "31611742272",                     // WhatsApp number, digits only
   // Google Tag Manager container (GTM-XXXXXXX). Empty = no tags, no cookies, no consent banner.
@@ -1001,7 +1004,25 @@ $("#copyEmail")?.addEventListener("click", e => {
     ].filter(Boolean).join("\n");
     const btn = $("#submitBtn"); btn.classList.add("loading"); btn.disabled = true;
     let sent = false;
-    if (CONFIG.formEndpoint){
+    if (CONFIG.sheetEndpoint){
+      // Google Apps Script: plain-text JSON body (no CORS preflight); photos resized in the browser (max 1600 px JPEG) and sent as base64.
+      const q = new URLSearchParams(location.search);
+      const lead = {type: visit ? "visit" : "offer", name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") || "",
+        language: fd.get("language") || "", boat: fd.get("boat") || "", length_m: visit ? "" : fd.get("length_m") || "",
+        location: visit ? "" : fd.get("location") || "", services: svcs.map(id => T.en["s."+id]).join(", "), date: fd.get("date") || "",
+        message: fd.get("message") || "", site_lang: lang, page_url: location.href, summary, photos: []};
+      ["utm_source","utm_medium","utm_campaign","utm_content","utm_term"].forEach(k => lead[k] = q.get(k) || "");
+      try {
+        if (!visit) for (const f of photos) lead.photos.push(await photoData(f));
+        const res = await fetch(CONFIG.sheetEndpoint, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify(lead)});
+        const out = await res.json().catch(() => ({}));
+        sent = res.ok && out.ok === true;
+        if (!sent) throw new Error();
+      } catch(_){
+        btn.classList.remove("loading"); btn.disabled = false;
+        err.textContent = t("f.errSend")+CONFIG.email+"."; err.hidden = false; return;
+      }
+    } else if (CONFIG.formEndpoint){
       try {
         fd.set("services", svcs.map(id => T.en["s."+id]).join(", "));
         fd.delete("photos"); photos.forEach((f, i) => fd.append("photo"+(i+1), f, f.name));
@@ -1029,12 +1050,27 @@ $("#copyEmail")?.addEventListener("click", e => {
     track(visit ? "visit_request" : "lead_form", {page: PAGE, services: svcs.join(","), sent});
     showDone(sent, summary);
   });
+  // Photo -> {name, type, data(base64)}; images are scaled to max 1600 px as JPEG, anything the browser can't draw (e.g. HEIC) is sent as is.
+  function photoData(f){
+    return new Promise(resolve => {
+      const pack = (blob, name, type) => { const r = new FileReader(); r.onload = () => resolve({name, type, data: String(r.result).split(",")[1] || ""}); r.readAsDataURL(blob); };
+      const url = URL.createObjectURL(f), img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        c.toBlob(b => b ? pack(b, f.name.replace(/\.[^.]+$/, "") + ".jpg", "image/jpeg") : pack(f, f.name, f.type), "image/jpeg", 0.82);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); pack(f, f.name, f.type || "application/octet-stream"); };
+      img.src = url;
+    });
+  }
   function showDone(sent, summary){
     const mail = `mailto:${CONFIG.email}?subject=${encodeURIComponent("BoatLab service request")}&body=${encodeURIComponent(summary)}`;
     $("#bookWrap").innerHTML = `<div class="done" role="status">
         <span class="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
         <h3 style="font-size:1.6rem;font-weight:800;font-stretch:110%">${t(sent ? "done.title" : "done.readyTitle")}</h3>
-        <p class="lede">${t(sent ? "done.text" : "done.readyText")} ${sent ? "" : "<b>"+CONFIG.email+"</b>"}${!sent && photos.length ? " "+t("f.photosAttach") : ""}${sent && photos.length && !CONFIG.formEndpoint ? " "+t("done.photosMail")+" <b>"+CONFIG.email+"</b>." : ""}</p>
+        <p class="lede">${t(sent ? "done.text" : "done.readyText")} ${sent ? "" : "<b>"+CONFIG.email+"</b>"}${!sent && photos.length ? " "+t("f.photosAttach") : ""}${sent && photos.length && !CONFIG.formEndpoint && !CONFIG.sheetEndpoint ? " "+t("done.photosMail")+" <b>"+CONFIG.email+"</b>." : ""}</p>
         ${sent ? "" : `<pre id="summary">${summary.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</pre>
         <div class="row"><button class="btn" type="button" id="copySum">${t("done.copy")}</button><a class="btn ghost" href="${mail}">${t("done.mail")}</a></div>`}
         <button class="pill" type="button" id="newReq">${t("done.new")}</button>
